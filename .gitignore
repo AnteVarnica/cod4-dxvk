@@ -1,0 +1,24 @@
+
+# Build i lokalni override/dump podaci
+build.*/
+dist/
+*.dll
+*.exe
+cod4_override/
+cod4_dump/
+cod4_dump.enable
+cod4_ovr_hits.txt
+ovr_hits.log
+
+# Build i lokalni override/dump podaci
+build.*/
+dist/
+*.dll
+*.exe
+cod4_override/
+cod4_dump/
+cod4_dump.enable
+cod4_ovr_hits.txt
+ovr_hits.log
+*.bak
+subprojects/.wraplock

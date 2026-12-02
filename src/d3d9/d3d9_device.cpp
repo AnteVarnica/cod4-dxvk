@@ -4,6 +4,7 @@
 #include "d3d9_common_texture.h"
 #include "d3d9_cod4_tex.h"
 #include <cstring>
+#include <fstream>
 #include "d3d9_interface.h"
 #include "d3d9_swapchain.h"
 #include "d3d9_caps.h"
@@ -1906,20 +1907,7 @@ namespace dxvk {
 
 
   Rc<DxvkImageView> D3D9DeviceEx::CaptureCod4DepthForPresent() {
-    D3D9DeviceLock lock = LockDevice();
-
-    if (m_state.depthStencil != nullptr
-      && m_cod4DepthDraws >= m_cod4BestDepthDraws
-      && m_cod4DepthDraws >= 12u) {
-      SnapshotCod4Depth(m_state.depthStencil->GetCommonTexture());
-      m_cod4BestDepthDraws = m_cod4DepthDraws;
-    }
-
-    Rc<DxvkImageView> result = m_cod4DepthValidThisFrame ? m_cod4DepthView : nullptr;
-    m_cod4DepthDraws = 0u;
-    m_cod4BestDepthDraws = 0u;
-    m_cod4DepthValidThisFrame = false;
-    return result;
+    return nullptr;
   }
 
 
@@ -5531,21 +5519,30 @@ namespace dxvk {
         }
 
         Cod4TextureData ovr;
-        if (cod4Tex.loadOverride(texHash, ovr)) {
+                if ((pDestTexture->GetFormatMapping().Format == VK_FORMAT_BC1_RGB_SRGB_BLOCK ||
+          pDestTexture->GetFormatMapping().Format == VK_FORMAT_BC1_RGBA_SRGB_BLOCK ||
+          pDestTexture->GetFormatMapping().Format == VK_FORMAT_BC2_SRGB_BLOCK ||
+          pDestTexture->GetFormatMapping().Format == VK_FORMAT_BC3_SRGB_BLOCK ||
+          pDestTexture->GetFormatMapping().Format == VK_FORMAT_BC7_SRGB_BLOCK ||
+          pDestTexture->GetFormatMapping().Format == VK_FORMAT_R8G8B8A8_SRGB ||
+          pDestTexture->GetFormatMapping().Format == VK_FORMAT_B8G8R8A8_SRGB) && cod4Tex.loadOverride(texHash, ovr)) {
           VkFormat linearFmt = Cod4ToLinearFormat(ovr.format);
           VkFormat srgbFmt   = Cod4ToSrgbFormat(linearFmt);
+
+          VkFormat viewFormats[2] = { linearFmt, srgbFmt };
+          bool hasMutableView     = (srgbFmt != VK_FORMAT_UNDEFINED) && (srgbFmt != linearFmt);
 
           DxvkImageCreateInfo imgInfo = image->info();
           imgInfo.type            = VK_IMAGE_TYPE_2D;
           imgInfo.format          = linearFmt;
-          imgInfo.flags          |= (srgbFmt != VK_FORMAT_UNDEFINED ? VkImageCreateFlags(VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) : VkImageCreateFlags(0));
+          imgInfo.flags          |= (hasMutableView ? VkImageCreateFlags(VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) : VkImageCreateFlags(0));
           imgInfo.extent          = { ovr.width, ovr.height, 1u };
           imgInfo.numLayers       = 1u;
           imgInfo.mipLevels       = ovr.mipLevels;
           imgInfo.usage           = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
           imgInfo.layout          = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-          imgInfo.viewFormatCount = 0;
-          imgInfo.viewFormats     = nullptr;
+          imgInfo.viewFormatCount = hasMutableView ? 2u : 0u;
+          imgInfo.viewFormats     = hasMutableView ? viewFormats : nullptr;
 
           Rc<DxvkImage> ovrImage = GetDXVKDevice()->createImage(
             imgInfo, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
