@@ -20,6 +20,7 @@ layout(set = 1, binding = 0) uniform texture2DMS s_image_ms;
 layout(set = 1, binding = 1) uniform texture1D s_gamma;
 layout(set = 1, binding = 2) uniform texture2D s_hud;
 layout(set = 1, binding = 3) uniform texture2D s_cursor;
+layout(set = 1, binding = 4) uniform texture2D s_depth;
 
 layout(push_constant)
 uniform present_info_t {
@@ -30,6 +31,7 @@ uniform present_info_t {
   ivec2 cursor_extent;
   uint sampler_gamma;
   uint sampler_cursor;
+  uint cod4_flags;
 };
 
 

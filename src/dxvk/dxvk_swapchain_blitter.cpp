@@ -141,6 +141,15 @@ namespace dxvk {
   }
 
 
+  void DxvkSwapchainBlitter::setCod4State(
+    const Rc<DxvkImageView>&  depthView,
+          uint32_t            flags) {
+    std::unique_lock lock(m_mutex);
+    m_cod4DepthView = depthView;
+    m_cod4Flags = flags;
+  }
+
+
   void DxvkSwapchainBlitter::setGammaRamp(
           uint32_t            cpCount,
     const DxvkGammaCp*        cpData) {
@@ -300,7 +309,7 @@ namespace dxvk {
     VkPipeline pipeline = getBlitPipeline(key);
 
     // Set up resource bindings
-    std::array<DxvkDescriptorWrite, 4> descriptors = { };
+    std::array<DxvkDescriptorWrite, 5> descriptors = { };
 
     auto& imageDescriptor = descriptors[0u];
     imageDescriptor.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
@@ -333,6 +342,12 @@ namespace dxvk {
       cursorDescriptor.descriptor = m_cursorView->getDescriptor();
     }
 
+    auto& depthDescriptor = descriptors[4u];
+    depthDescriptor.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+
+    if (m_cod4DepthView)
+      depthDescriptor.descriptor = m_cod4DepthView->getDescriptor();
+
     PushConstants args = { };
     args.srcOffset = srcRect.offset;
     args.srcExtent = srcRect.extent;
@@ -341,6 +356,7 @@ namespace dxvk {
     args.cursorExtent = m_cursorRect.extent;
     args.samplerGamma = m_samplerGamma->getDescriptor().samplerIndex;
     args.samplerCursor = cursorSampler;
+    args.cod4Flags = m_cod4Flags | (m_cod4DepthView ? 2u : 0u);
 
     ctx->cmdBindPipeline(DxvkCmdBuffer::ExecBuffer,
       VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -357,6 +373,8 @@ namespace dxvk {
     // Make sure to keep used resources alive
     ctx->track(srcView->image(), DxvkAccess::Read);
     ctx->track(dstView->image(), DxvkAccess::Write);
+    if (m_cod4DepthView)
+      ctx->track(m_cod4DepthView->image(), DxvkAccess::Read);
 
     if (m_gammaImage)
       ctx->track(m_gammaImage, DxvkAccess::Read);
@@ -687,7 +705,8 @@ namespace dxvk {
 
 
   const DxvkPipelineLayout* DxvkSwapchainBlitter::createBlitPipelineLayout() {
-    static const std::array<DxvkDescriptorSetLayoutBinding, 4> bindings = {{
+    static const std::array<DxvkDescriptorSetLayoutBinding, 5> bindings = {{
+      { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT },
       { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT },
       { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT },
       { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT },

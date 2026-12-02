@@ -924,6 +924,8 @@ namespace dxvk {
     void SynchronizeCsThread(uint64_t SequenceNumber);
 
     void Flush();
+
+    Rc<DxvkImageView> CaptureCod4DepthForPresent();
     void FlushAndSync9On12();
 
     template <uint32_t Index>
@@ -1710,6 +1712,14 @@ namespace dxvk {
     // Written by CS thread
     alignas(CACHE_LINE_SIZE)
     std::atomic<uint64_t>           m_lastSamplerStats = { 0u };
+
+    void SnapshotCod4Depth(D3D9CommonTexture* pDepthTex);
+
+    Rc<DxvkImage>                   m_cod4DepthSnapshot;
+    Rc<DxvkImageView>               m_cod4DepthView;
+    uint32_t                        m_cod4DepthDraws = 0u;
+    uint32_t                        m_cod4BestDepthDraws = 0u;
+    bool                            m_cod4DepthValidThisFrame = false;
 
     bool m_unlockAdditionalFormats = false;
   };

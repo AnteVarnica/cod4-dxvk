@@ -862,6 +862,25 @@ namespace dxvk {
 
 
   void D3D9SwapChainEx::PresentImage(UINT SyncInterval) {
+    Rc<DxvkImageView> cod4DepthView = m_parent->CaptureCod4DepthForPresent();
+
+    static bool s_postFxEnabled = true;
+    static uint32_t s_debugMode = 0u;
+    static bool s_f9WasDown = false;
+    static bool s_f10WasDown = false;
+
+    bool f9Down = (GetAsyncKeyState(VK_F9) & 0x8000) != 0;
+    if (f9Down && !s_f9WasDown)
+      s_postFxEnabled = !s_postFxEnabled;
+    s_f9WasDown = f9Down;
+
+    bool f10Down = (GetAsyncKeyState(VK_F10) & 0x8000) != 0;
+    if (f10Down && !s_f10WasDown)
+      s_debugMode = (s_debugMode + 1u) % 3u;
+    s_f10WasDown = f10Down;
+
+    uint32_t cod4Flags = (s_postFxEnabled ? 1u : 0u) | (s_debugMode << 2u);
+
     m_parent->Flush();
 
     // Retrieve the image and image view to present
@@ -911,7 +930,9 @@ namespace dxvk {
         cDstView        = backBuffer->createView(viewInfo),
         cDstRect        = dstRect,
         cSync           = sync,
-        cFrameId        = m_wctx->frameId
+        cFrameId        = m_wctx->frameId,
+        cCod4DepthView  = cod4DepthView,
+        cCod4Flags      = cod4Flags
       ] (DxvkContext* ctx) {
         if (cHud)
           cHud->update(*cPresenter);
@@ -926,6 +947,8 @@ namespace dxvk {
 
         // Blit back buffer onto Vulkan swap chain
         auto contextObjects = ctx->beginExternalRendering();
+
+        cBlitter->setCod4State(cCod4DepthView, cCod4Flags);
 
         cBlitter->present(contextObjects, cHud, VkClearColorValue(),
           cDstView, cDstRect, cSrcView, cSrcRect);

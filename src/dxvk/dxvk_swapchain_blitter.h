@@ -147,6 +147,10 @@ namespace dxvk {
      * \param [in] cpCount Number of control points
      * \param [in] cpData Control point data
      */
+    void setCod4State(
+      const Rc<DxvkImageView>&  depthView,
+            uint32_t            flags);
+
     void setGammaRamp(
             uint32_t            cpCount,
       const DxvkGammaCp*        cpData);
@@ -196,6 +200,7 @@ namespace dxvk {
       VkExtent2D cursorExtent;
       uint32_t   samplerGamma;
       uint32_t   samplerCursor;
+      uint32_t   cod4Flags;
     };
 
     struct CursorSpecConstants {
@@ -230,6 +235,9 @@ namespace dxvk {
     Rc<DxvkImage>       m_hudImage;
     Rc<DxvkImageView>   m_hudRtv;
     Rc<DxvkImageView>   m_hudSrv;
+
+    Rc<DxvkImageView>   m_cod4DepthView;
+    uint32_t            m_cod4Flags = 1u;
 
     const DxvkPipelineLayout* m_blitLayout = nullptr;
     const DxvkPipelineLayout* m_cursorLayout = nullptr;

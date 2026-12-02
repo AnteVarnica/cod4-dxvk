@@ -503,6 +503,9 @@ namespace dxvk {
     if (imageInfo.tiling == VK_IMAGE_TILING_OPTIMAL && imageInfo.sharing.mode == DxvkSharedHandleMode::None)
       imageInfo.layout = OptimizeLayout(imageInfo.usage);
 
+    if (isDS && imageInfo.sampleCount == VK_SAMPLE_COUNT_1_BIT)
+      imageInfo.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+
     // Check if we can actually create the image
     if (!CheckImageSupport(&imageInfo, imageInfo.tiling))
       return nullptr;

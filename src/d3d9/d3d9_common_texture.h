@@ -391,7 +391,26 @@ namespace dxvk {
     void MarkAllNeedReadback() { m_needsReadback.setAll(); }
 
     const Rc<DxvkImageView>& GetSampleView(bool srgb) const {
+      if (unlikely(m_cod4OverrideView != nullptr))
+        return (srgb && m_cod4OverrideViewSrgb != nullptr)
+          ? m_cod4OverrideViewSrgb
+          : m_cod4OverrideView;
       return m_sampleView.Pick(srgb && IsSrgbCompatible());
+    }
+
+    void SetCod4Override(
+            Rc<DxvkImage>     image,
+            Rc<DxvkImageView> linearView,
+            Rc<DxvkImageView> srgbView) {
+      m_cod4OverrideImage    = std::move(image);
+      m_cod4OverrideView     = std::move(linearView);
+      m_cod4OverrideViewSrgb = std::move(srgbView);
+    }
+
+    void ClearCod4Override() {
+      m_cod4OverrideImage    = nullptr;
+      m_cod4OverrideView     = nullptr;
+      m_cod4OverrideViewSrgb = nullptr;
     }
 
     Rc<DxvkImageView> CreateView(
@@ -551,6 +570,9 @@ namespace dxvk {
     bool                          m_transitionedToHazardLayout = false;
 
     D3D9ColorView                 m_sampleView;
+    Rc<DxvkImage>                 m_cod4OverrideImage;
+    Rc<DxvkImageView>             m_cod4OverrideView;
+    Rc<DxvkImageView>             m_cod4OverrideViewSrgb;
 
     D3D9SubresourceBitset         m_locked = { };
 

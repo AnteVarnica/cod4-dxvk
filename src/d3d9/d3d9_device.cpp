@@ -2,6 +2,8 @@
 
 #include "d3d9_annotation.h"
 #include "d3d9_common_texture.h"
+#include "d3d9_cod4_tex.h"
+#include <cstring>
 #include "d3d9_interface.h"
 #include "d3d9_swapchain.h"
 #include "d3d9_caps.h"
@@ -1829,6 +1831,98 @@ namespace dxvk {
   }
 
 
+  void D3D9DeviceEx::SnapshotCod4Depth(D3D9CommonTexture* pDepthTex) {
+    if (!pDepthTex)
+      return;
+
+    const Rc<DxvkImage>& srcImage = pDepthTex->GetImage();
+    if (srcImage == nullptr)
+      return;
+
+    const auto& srcInfo = srcImage->info();
+    if (srcInfo.type != VK_IMAGE_TYPE_2D
+      || srcInfo.sampleCount != VK_SAMPLE_COUNT_1_BIT
+      || srcInfo.extent.width < 640u
+      || srcInfo.extent.height < 480u)
+      return;
+
+    auto fmtInfo = lookupFormatInfo(srcInfo.format);
+    if (!fmtInfo || !(fmtInfo->aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT))
+      return;
+
+    bool recreate = m_cod4DepthSnapshot == nullptr
+      || m_cod4DepthSnapshot->info().format != srcInfo.format
+      || m_cod4DepthSnapshot->info().extent != srcInfo.extent;
+
+    if (recreate) {
+      DxvkImageCreateInfo imgInfo = {};
+      imgInfo.type        = VK_IMAGE_TYPE_2D;
+      imgInfo.format      = srcInfo.format;
+      imgInfo.flags       = 0;
+      imgInfo.sampleCount = VK_SAMPLE_COUNT_1_BIT;
+      imgInfo.extent      = srcInfo.extent;
+      imgInfo.numLayers   = 1u;
+      imgInfo.mipLevels   = 1u;
+      imgInfo.usage       = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+      imgInfo.stages      = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+      imgInfo.access      = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+      imgInfo.tiling      = VK_IMAGE_TILING_OPTIMAL;
+      imgInfo.layout      = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+      m_cod4DepthSnapshot = m_dxvkDevice->createImage(
+        imgInfo, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+
+      DxvkImageViewKey viewInfo = {};
+      viewInfo.viewType   = VK_IMAGE_VIEW_TYPE_2D;
+      viewInfo.format     = srcInfo.format;
+      viewInfo.usage      = VK_IMAGE_USAGE_SAMPLED_BIT;
+      viewInfo.layout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+      viewInfo.aspects    = VK_IMAGE_ASPECT_DEPTH_BIT;
+      viewInfo.mipIndex   = 0u;
+      viewInfo.mipCount   = 1u;
+      viewInfo.layerIndex = 0u;
+      viewInfo.layerCount = 1u;
+
+      m_cod4DepthView = m_cod4DepthSnapshot->createView(viewInfo);
+    }
+
+    VkImageSubresourceLayers layers = { fmtInfo->aspectMask, 0u, 0u, 1u };
+    VkExtent3D extent = srcInfo.extent;
+
+    EmitCs([
+      cDstImage = m_cod4DepthSnapshot,
+      cSrcImage = srcImage,
+      cLayers   = layers,
+      cExtent   = extent
+    ] (DxvkContext* ctx) {
+      ctx->copyImage(
+        cDstImage, cLayers, VkOffset3D { 0, 0, 0 },
+        cSrcImage, cLayers, VkOffset3D { 0, 0, 0 },
+        cExtent);
+    });
+
+    m_cod4DepthValidThisFrame = true;
+  }
+
+
+  Rc<DxvkImageView> D3D9DeviceEx::CaptureCod4DepthForPresent() {
+    D3D9DeviceLock lock = LockDevice();
+
+    if (m_state.depthStencil != nullptr
+      && m_cod4DepthDraws >= m_cod4BestDepthDraws
+      && m_cod4DepthDraws >= 12u) {
+      SnapshotCod4Depth(m_state.depthStencil->GetCommonTexture());
+      m_cod4BestDepthDraws = m_cod4DepthDraws;
+    }
+
+    Rc<DxvkImageView> result = m_cod4DepthValidThisFrame ? m_cod4DepthView : nullptr;
+    m_cod4DepthDraws = 0u;
+    m_cod4BestDepthDraws = 0u;
+    m_cod4DepthValidThisFrame = false;
+    return result;
+  }
+
+
   HRESULT STDMETHODCALLTYPE D3D9DeviceEx::SetDepthStencilSurface(IDirect3DSurface9* pNewZStencil) {
     D3D9DeviceLock lock = LockDevice();
 
@@ -1839,6 +1933,14 @@ namespace dxvk {
 
     if (m_state.depthStencil == ds)
       return D3D_OK;
+
+    if (m_state.depthStencil != nullptr
+      && m_cod4DepthDraws >= m_cod4BestDepthDraws
+      && m_cod4DepthDraws >= 12u) {
+      SnapshotCod4Depth(m_state.depthStencil->GetCommonTexture());
+      m_cod4BestDepthDraws = m_cod4DepthDraws;
+    }
+    m_cod4DepthDraws = 0u;
 
     ConsiderFlush(GpuFlushType::ImplicitWeakHint);
     m_dirty.set(D3D9DeviceDirtyFlag::Framebuffer);
@@ -1988,6 +2090,14 @@ namespace dxvk {
         depthAspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
 
       depthAspectMask &= lookupFormatInfo(m_state.depthStencil->GetCommonTexture()->GetFormatMapping().Format)->aspectMask;
+    }
+
+    if ((depthAspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) && m_state.depthStencil != nullptr) {
+      if (m_cod4DepthDraws >= m_cod4BestDepthDraws && m_cod4DepthDraws >= 12u) {
+        SnapshotCod4Depth(m_state.depthStencil->GetCommonTexture());
+        m_cod4BestDepthDraws = m_cod4DepthDraws;
+      }
+      m_cod4DepthDraws = 0u;
     }
 
     auto ClearImageView = [this](
@@ -5282,6 +5392,33 @@ namespace dxvk {
     return D3D_OK;
   }
 
+
+  static VkFormat Cod4ToLinearFormat(VkFormat fmt) {
+    switch (fmt) {
+      case VK_FORMAT_BC1_RGB_SRGB_BLOCK:  return VK_FORMAT_BC1_RGB_UNORM_BLOCK;
+      case VK_FORMAT_BC1_RGBA_SRGB_BLOCK: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+      case VK_FORMAT_BC2_SRGB_BLOCK:      return VK_FORMAT_BC2_UNORM_BLOCK;
+      case VK_FORMAT_BC3_SRGB_BLOCK:      return VK_FORMAT_BC3_UNORM_BLOCK;
+      case VK_FORMAT_BC7_SRGB_BLOCK:      return VK_FORMAT_BC7_UNORM_BLOCK;
+      case VK_FORMAT_R8G8B8A8_SRGB:       return VK_FORMAT_R8G8B8A8_UNORM;
+      case VK_FORMAT_B8G8R8A8_SRGB:       return VK_FORMAT_B8G8R8A8_UNORM;
+      default:                            return fmt;
+    }
+  }
+
+  static VkFormat Cod4ToSrgbFormat(VkFormat fmt) {
+    switch (fmt) {
+      case VK_FORMAT_BC1_RGB_UNORM_BLOCK:  return VK_FORMAT_BC1_RGB_SRGB_BLOCK;
+      case VK_FORMAT_BC1_RGBA_UNORM_BLOCK: return VK_FORMAT_BC1_RGBA_SRGB_BLOCK;
+      case VK_FORMAT_BC2_UNORM_BLOCK:      return VK_FORMAT_BC2_SRGB_BLOCK;
+      case VK_FORMAT_BC3_UNORM_BLOCK:      return VK_FORMAT_BC3_SRGB_BLOCK;
+      case VK_FORMAT_BC7_UNORM_BLOCK:      return VK_FORMAT_BC7_SRGB_BLOCK;
+      case VK_FORMAT_R8G8B8A8_UNORM:       return VK_FORMAT_R8G8B8A8_SRGB;
+      case VK_FORMAT_B8G8R8A8_UNORM:       return VK_FORMAT_B8G8R8A8_SRGB;
+      default:                             return VK_FORMAT_UNDEFINED;
+    }
+  }
+
   void D3D9DeviceEx::UpdateTextureFromBuffer(
     D3D9CommonTexture* pDestTexture,
     D3D9CommonTexture* pSrcTexture,
@@ -5365,6 +5502,99 @@ namespace dxvk {
       util::packImageData(
         slice.mapPtr, srcData, extentBlockCount, formatInfo->elementSize,
         pitch, pitch * srcTexLevelExtentBlockCount.height);
+
+      auto& cod4Tex = Cod4TextureManager::instance();
+      if ((cod4Tex.isDumpEnabled() || cod4Tex.isOverrideEnabled())
+        && dstSubresource.mipLevel == 0
+        && dstSubresource.arrayLayer == 0
+        && alignedDestOffset.x == 0
+        && alignedDestOffset.y == 0
+        && alignedExtent.width == dstTexLevelExtent.width
+        && alignedExtent.height == dstTexLevelExtent.height
+        && image->info().type == VK_IMAGE_TYPE_2D
+        && image->info().numLayers == 1) {
+        uint64_t texHash = cod4Tex.computeHash(
+          srcData,
+          alignedExtent.width,
+          alignedExtent.height,
+          static_cast<uint32_t>(pitch),
+          pDestTexture->GetFormatMapping().Format);
+
+        if (cod4Tex.isDumpEnabled()) {
+          cod4Tex.dumpTexture(
+            texHash,
+            srcData,
+            alignedExtent.width,
+            alignedExtent.height,
+            static_cast<uint32_t>(pitch),
+            pDestTexture->GetFormatMapping().Format);
+        }
+
+        Cod4TextureData ovr;
+        if (cod4Tex.loadOverride(texHash, ovr)) {
+          VkFormat linearFmt = Cod4ToLinearFormat(ovr.format);
+          VkFormat srgbFmt   = Cod4ToSrgbFormat(linearFmt);
+
+          DxvkImageCreateInfo imgInfo = image->info();
+          imgInfo.type            = VK_IMAGE_TYPE_2D;
+          imgInfo.format          = linearFmt;
+          imgInfo.flags          |= (srgbFmt != VK_FORMAT_UNDEFINED ? VkImageCreateFlags(VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) : VkImageCreateFlags(0));
+          imgInfo.extent          = { ovr.width, ovr.height, 1u };
+          imgInfo.numLayers       = 1u;
+          imgInfo.mipLevels       = ovr.mipLevels;
+          imgInfo.usage           = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+          imgInfo.layout          = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+          imgInfo.viewFormatCount = 0;
+          imgInfo.viewFormats     = nullptr;
+
+          Rc<DxvkImage> ovrImage = GetDXVKDevice()->createImage(
+            imgInfo, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+
+          for (uint32_t m = 0; m < ovr.mips.size(); ++m) {
+            const auto& mip = ovr.mips[m];
+            D3D9BufferSlice mipSlice = AllocStagingBuffer(mip.size);
+            std::memcpy(mipSlice.mapPtr, ovr.bytes.data() + mip.offset, mip.size);
+            VkImageSubresourceLayers mipLayers = { VK_IMAGE_ASPECT_COLOR_BIT, m, 0, 1 };
+            VkExtent3D mipExtent = { mip.width, mip.height, 1u };
+
+            EmitCs([
+              cSrcSlice = mipSlice.slice,
+              cDstImage = ovrImage,
+              cLayers   = mipLayers,
+              cExtent   = mipExtent
+            ] (DxvkContext* ctx) {
+              ctx->copyBufferToImage(
+                cDstImage, cLayers,
+                VkOffset3D { 0, 0, 0 }, cExtent,
+                cSrcSlice.buffer(), cSrcSlice.offset(),
+                0, 0, VK_FORMAT_UNDEFINED);
+            });
+          }
+
+          DxvkImageViewKey viewInfo = {};
+          viewInfo.format     = linearFmt;
+          viewInfo.layout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+          viewInfo.aspects    = VK_IMAGE_ASPECT_COLOR_BIT;
+          viewInfo.usage      = VK_IMAGE_USAGE_SAMPLED_BIT;
+          viewInfo.viewType   = VK_IMAGE_VIEW_TYPE_2D;
+          viewInfo.mipIndex   = 0;
+          viewInfo.mipCount   = ovr.mipLevels;
+          viewInfo.layerIndex = 0;
+          viewInfo.layerCount = 1;
+
+          Rc<DxvkImageView> linearView = ovrImage->createView(viewInfo);
+          Rc<DxvkImageView> srgbView   = nullptr;
+          if (srgbFmt != VK_FORMAT_UNDEFINED) {
+            viewInfo.format = srgbFmt;
+            srgbView = ovrImage->createView(viewInfo);
+          }
+
+          pDestTexture->SetCod4Override(
+            std::move(ovrImage), std::move(linearView), std::move(srgbView));
+        } else {
+          pDestTexture->ClearCod4Override();
+        }
+      }
 
       VkFormat packedDSFormat = GetPackedDepthStencilFormat(pDestTexture->Desc()->Format);
 
@@ -7219,13 +7449,18 @@ namespace dxvk {
         uint32_t anisotropy = cState.minFilter == D3DTEXF_ANISOTROPIC
           ? cState.maxAnisotropy : 0u;
 
-        if (m_d3d9Options.samplerAnisotropy != -1 && cState.minFilter > D3DTEXF_POINT)
-          anisotropy = m_d3d9Options.samplerAnisotropy;
+        if (cState.minFilter > D3DTEXF_POINT) {
+          uint32_t forcedAniso = m_d3d9Options.samplerAnisotropy != -1
+            ? uint32_t(m_d3d9Options.samplerAnisotropy) : 16u;
+          anisotropy = std::max(anisotropy, forcedAniso);
+        }
 
         key.setAniso(anisotropy);
 
         float lodBias = cState.mipLodBias;
         lodBias += m_d3d9Options.samplerLodBias;
+        if (cState.minFilter > D3DTEXF_POINT && m_d3d9Options.samplerLodBias == 0.0f)
+          lodBias -= 0.35f;
 
         if (m_d3d9Options.clampNegativeLodBias)
           lodBias = std::max(lodBias, 0.0f);
@@ -7336,6 +7571,8 @@ namespace dxvk {
 
 
   void D3D9DeviceEx::PrepareDraw(D3DPRIMITIVETYPE PrimitiveType, bool UploadVBOs, bool UploadIBO) {
+    if (m_state.depthStencil != nullptr && m_state.renderStates[D3DRS_ZENABLE])
+      m_cod4DepthDraws++;
     // Need to update texture masks for FFPS early so that we properly track hazards
     if (unlikely(!UseProgrammablePS()) && m_dirty.test(D3D9DeviceDirtyFlag::FFPixelShader))
       UpdateFixedFunctionPS();
