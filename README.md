@@ -1,17 +1,20 @@
-# Call of Duty 4 — Custom DXVK (4x DDS Overrides + PostFX)
+# Call of Duty 4 — Custom DXVK Remaster (Drag & Drop)
 
-Custom DXVK (`d3d9.dll`) build for *Call of Duty 4: Modern Warfare* with:
-- 4x `.dds` texture overrides (`cod4_override/<hash>.dds`) filtered to sRGB diffuse textures.
-- Vulkan post-processing (`cod4_postfx.glsl`: CAS, SSAO, SSR, bloom, ACES, vibrance), toggleable with **F9** and depth view on **F10**.
+Custom `d3d9.dll` (DXVK) for *Call of Duty 4: Modern Warfare* with Vulkan PostFX (CAS, SSAO, SSR, bloom, ACES tonemapping, vibrance) and 4x sRGB `.dds` texture override support.
 
-## Build (32-bit MinGW)
+## Quick Install (Windows — Drag & Drop)
+
+1. Download `cod4-dxvk-remaster-win32.zip` from the [Releases](https://github.com/AnteVarnica/cod4-dxvk/releases) page.
+2. Extract all files directly into your *Call of Duty 4* folder (next to `iw3sp.exe` and `iw3mp.exe`).
+3. *(Optional)* Place `<hash>.dds` 4x textures inside `cod4_override/`.
+4. Launch the game — press **F9** to toggle PostFX on/off, **F10** for depth view.
+
+## Env Vars
+
+- `COD4_TEX_OVERRIDE=0` — disable texture overrides.
+- `COD4_TEX_DUMP=1` (or create an empty `cod4_dump.enable` file next to the `.exe`) — dump textures to `cod4_dump/`.
+
+## Build from Source (32-bit MinGW)
 
 1. `meson setup build.w32 --cross-file build-win32.txt --buildtype release --prefix "$PWD/dist"`
 2. `ninja -C build.w32 install`
-3. Copy `dist/bin/d3d9.dll` next to `iw3sp.exe` (or `iw3mp.exe`).
-
-## Texture Overrides & Env Vars
-
-- Place `<hash>.dds` files inside `cod4_override/` next to the game `.exe`.
-- `COD4_TEX_OVERRIDE=0` — disable texture overrides.
-- `COD4_TEX_DUMP=1` (or `cod4_dump.enable` next to the `.exe`) — dump textures to `cod4_dump/`.
