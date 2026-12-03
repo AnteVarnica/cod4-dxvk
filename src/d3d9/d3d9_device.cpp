@@ -1907,8 +1907,23 @@ namespace dxvk {
 
 
   Rc<DxvkImageView> D3D9DeviceEx::CaptureCod4DepthForPresent() {
-    return nullptr;
+    D3D9DeviceLock lock = LockDevice();
+
+    if (m_state.depthStencil != nullptr
+      && m_cod4DepthDraws >= m_cod4BestDepthDraws
+      && m_cod4DepthDraws >= 12u) {
+      SnapshotCod4Depth(m_state.depthStencil->GetCommonTexture());
+      m_cod4BestDepthDraws = m_cod4DepthDraws;
+    }
+
+    Rc<DxvkImageView> result = m_cod4DepthValidThisFrame ? m_cod4DepthView : nullptr;
+    m_cod4DepthDraws = 0u;
+    m_cod4BestDepthDraws = 0u;
+    m_cod4DepthValidThisFrame = false;
+    return result;
   }
+
+
 
 
   HRESULT STDMETHODCALLTYPE D3D9DeviceEx::SetDepthStencilSurface(IDirect3DSurface9* pNewZStencil) {

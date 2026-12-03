@@ -5,11 +5,13 @@
 #define COD4_SSR_STRENGTH     0.28f
 #define COD4_SSR_MAX_DIST     14.0f
 #define COD4_SSR_STEPS        20
-#define COD4_CAS_SHARPNESS    0.52f
+#define COD4_CAS_SHARPNESS    0.45f
 #define COD4_BLOOM_THRESHOLD  0.70f
 #define COD4_BLOOM_STRENGTH   0.14f
 #define COD4_ACES_BLEND       0.55f
 #define COD4_VIBRANCE         0.24f
+
+
 
 vec3 cod4_sc_to_linear(vec3 c) {
   if (c_src_color_space == VK_COLOR_SPACE_PASS_THROUGH_EXT) {
@@ -35,6 +37,51 @@ vec3 cod4_fetch_linear(ivec2 p) {
   vec4 s = input_to_sc_rgb(texelFetch(s_image, clamp(p, lo, hi), 0));
   return cod4_sc_to_linear(s.rgb);
 }
+float cod4_luma_lin(vec3 c) {
+  return dot(max(c, vec3(0.0f)), vec3(0.2126f, 0.7152f, 0.0722f));
+}
+
+vec3 cod4_fxaa_linear(ivec2 coord) {
+  vec3 rgbM = cod4_fetch_linear(coord);
+  vec3 rgbN = cod4_fetch_linear(coord + ivec2( 0, -1));
+  vec3 rgbS = cod4_fetch_linear(coord + ivec2( 0,  1));
+  vec3 rgbW = cod4_fetch_linear(coord + ivec2(-1,  0));
+  vec3 rgbE = cod4_fetch_linear(coord + ivec2( 1,  0));
+
+  float lM = cod4_luma_lin(rgbM);
+  float lN = cod4_luma_lin(rgbN);
+  float lS = cod4_luma_lin(rgbS);
+  float lW = cod4_luma_lin(rgbW);
+  float lE = cod4_luma_lin(rgbE);
+
+  float lMin = min(lM, min(min(lN, lS), min(lW, lE)));
+  float lMax = max(lM, max(max(lN, lS), max(lW, lE)));
+  float contrast = lMax - lMin;
+
+  if (contrast < max(0.035f, lMax * 0.16f))
+    return rgbM;
+
+  vec3 rgbNW = cod4_fetch_linear(coord + ivec2(-1, -1));
+  vec3 rgbNE = cod4_fetch_linear(coord + ivec2( 1, -1));
+  vec3 rgbSW = cod4_fetch_linear(coord + ivec2(-1,  1));
+  vec3 rgbSE = cod4_fetch_linear(coord + ivec2( 1,  1));
+
+  float lNW = cod4_luma_lin(rgbNW);
+  float lNE = cod4_luma_lin(rgbNE);
+  float lSW = cod4_luma_lin(rgbSW);
+  float lSE = cod4_luma_lin(rgbSE);
+
+  float edgeVert = abs((0.25f * lNW + 0.5f * lW + 0.25f * lSW) - (0.25f * lNE + 0.5f * lE + 0.25f * lSE));
+  float edgeHorz = abs((0.25f * lNW + 0.5f * lN + 0.25f * lNE) - (0.25f * lSW + 0.5f * lS + 0.25f * lSE));
+  bool isHorz = edgeHorz >= edgeVert;
+
+  vec3 dirRgb = isHorz ? (0.5f * (rgbN + rgbS)) : (0.5f * (rgbW + rgbE));
+  vec3 diagRgb = 0.25f * (rgbNW + rgbNE + rgbSW + rgbSE);
+  float blendAmount = clamp(contrast * 1.8f, 0.0f, 0.38f);
+
+  return mix(rgbM, mix(dirRgb, diagRgb, 0.35f), blendAmount);
+}
+
 
 float cod4_fetch_depth_raw(ivec2 p, ivec2 dsize) {
   vec2 uv = (vec2(p - src_offset) + 0.5f) / vec2(max(src_extent, ivec2(1)));
@@ -233,12 +280,13 @@ vec4 cod4_postfx(vec4 center_sc, ivec2 coord) {
   }
 
   vec3 c = cod4_sc_to_linear(center_sc.rgb);
+  vec3 fxaa_c = cod4_fetch_linear(coord);
   vec3 n = cod4_fetch_linear(coord + ivec2( 0, -1));
   vec3 s = cod4_fetch_linear(coord + ivec2( 0,  1));
   vec3 w = cod4_fetch_linear(coord + ivec2(-1,  0));
   vec3 e = cod4_fetch_linear(coord + ivec2( 1,  0));
 
-  vec3 gc = sqrt(max(c, vec3(0.0f)));
+  vec3 gc = sqrt(max(fxaa_c, vec3(0.0f)));
   vec3 gn = sqrt(max(n, vec3(0.0f)));
   vec3 gs = sqrt(max(s, vec3(0.0f)));
   vec3 gw = sqrt(max(w, vec3(0.0f)));
