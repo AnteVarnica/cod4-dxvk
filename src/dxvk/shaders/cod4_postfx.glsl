@@ -178,6 +178,15 @@ vec4 cod4_trace_ssr(vec3 P, vec3 N, float ign, ivec2 dsize) {
   return vec4(0.0f);
 }
 
+bool cod4_valid_f(float v) {
+  return !(isnan(v) || isinf(v));
+}
+
+vec3 cod4_safe_v3(vec3 v, vec3 fallback) {
+  bvec3 bad = bvec3(!cod4_valid_f(v.x), !cod4_valid_f(v.y), !cod4_valid_f(v.z));
+  return mix(v, fallback, vec3(bad));
+}
+
 vec4 cod4_postfx(vec4 center_sc, ivec2 coord) {
   bool fxEnabled = (cod4_flags & 1u) != 0u;
   bool hasDepth  = (cod4_flags & 2u) != 0u;
@@ -231,6 +240,7 @@ vec4 cod4_postfx(vec4 center_sc, ivec2 coord) {
         ivec2 sp = coord + ivec2(round(vec2(cos(angle), sin(angle)) * r));
 
         float zs = cod4_linearize_depth(cod4_fetch_depth_raw(sp, dsize));
+        if (!cod4_valid_f(zs) || zs <= 0.001f || zs >= 179.5f || abs(zs - zc) > max(COD4_SSAO_RADIUS_M * 1.5f, zc * 0.15f)) continue;
         vec3 v = cod4_view_pos(sp, zs) - P;
         float dist2 = dot(v, v);
         float dist = sqrt(max(dist2, 1e-6f));
@@ -248,6 +258,7 @@ vec4 cod4_postfx(vec4 center_sc, ivec2 coord) {
         float stepPx = (float(s) + ign * 0.6f) * clamp(pxRadius * 0.14f, 1.5f, 5.0f);
         ivec2 sp = coord + ivec2(round(lightDir * stepPx));
         float zs = cod4_linearize_depth(cod4_fetch_depth_raw(sp, dsize));
+        if (!cod4_valid_f(zs) || abs(zc - zs) > 0.25f) continue;
         float dz = zc - zs;
         if (dz > 0.015f && dz < 0.28f) {
           contact = max(contact, 1.0f - float(s) * 0.2f);
@@ -255,8 +266,12 @@ vec4 cod4_postfx(vec4 center_sc, ivec2 coord) {
       }
 
       float distFade = 1.0f - smoothstep(45.0f, 140.0f, zc);
-      float combined = clamp(occ + contact * COD4_CONTACT_STRENGTH * 0.45f, 0.0f, 0.82f);
+      if (!cod4_valid_f(zc) || zc <= 0.001f || zc >= 179.5f) { occ = 0.0f; contact = 0.0f; }
+      N = cod4_safe_v3(N, vec3(0.0f, 0.0f, -1.0f));
+      if (dot(N, N) < 0.001f) N = vec3(0.0f, 0.0f, -1.0f);
+      float combined = clamp(occ * 0.85f + contact * COD4_CONTACT_STRENGTH * 0.15f, 0.0f, 0.55f);
       ao = 1.0f - combined * distFade;
+      ao = cod4_valid_f(ao) ? clamp(ao, 0.28f, 1.0f) : 1.0f;
     }
   }
 
@@ -299,11 +314,19 @@ vec4 cod4_postfx(vec4 center_sc, ivec2 coord) {
   float casDistFade = hasDepth ? (1.0f - smoothstep(8.0f, 24.0f, zc)) : 0.0f;
   float peak = -1.0f / mix(8.0f, 5.0f, COD4_CAS_SHARPNESS * casDistFade);
   vec3 weight = amp * peak;
+  gc = cod4_safe_v3(gc, vec3(0.0f));
+  gn = cod4_safe_v3(gn, gc);
+  gs = cod4_safe_v3(gs, gc);
+  gw = cod4_safe_v3(gw, gc);
+  ge = cod4_safe_v3(ge, gc);
   vec3 cas_g = clamp((gc + weight * (gn + gs + gw + ge)) / (1.0f + 4.0f * weight), 0.0f, 1.0f);
+  cas_g = cod4_safe_v3(cas_g, gc);
   vec3 col = cas_g * cas_g;
 
+  ao = 1.0f;
   float lumaPre = dot(col, vec3(0.2126f, 0.7152f, 0.0722f));
-  float aoWeight = mix(max(ao, 0.28f), 1.0f, smoothstep(0.50f, 1.10f, lumaPre));
+  float aoSafe = cod4_valid_f(ao) ? clamp(ao, 0.28f, 1.0f) : 1.0f;
+  float aoWeight = mix(aoSafe, 1.0f, smoothstep(0.45f, 1.05f, lumaPre));
   col *= mix(vec3(aoWeight), vec3(aoWeight * aoWeight), 0.22f);
 
   if (validGeo && zc > 0.35f && zc < 11.0f) {
@@ -314,11 +337,14 @@ vec4 cod4_postfx(vec4 center_sc, ivec2 coord) {
     float specHint = smoothstep(0.08f, 0.45f, lumaPre);
     float reflMask = clamp(fresnel * 0.75f + floorBias * 0.35f, 0.0f, 1.0f) * mix(0.45f, 1.0f, specHint);
 
+    reflMask = 0.0f;
     if (reflMask > 0.06f) {
       vec4 ssr = cod4_trace_ssr(P, N, ign, dsize);
       float ssrDistFade = 1.0f - smoothstep(2.5f, 11.0f, zc);
-      float ssrFactor = ssr.a * reflMask * COD4_SSR_STRENGTH * aoWeight * ssrDistFade;
-      col = mix(col, max(col, ssr.rgb), clamp(ssrFactor, 0.0f, 0.42f));
+      vec3 ssrRgb = cod4_safe_v3(ssr.rgb, col);
+      float ssrAlpha = cod4_valid_f(ssr.a) ? clamp(ssr.a, 0.0f, 1.0f) : 0.0f;
+      float ssrFactor = ssrAlpha * reflMask * COD4_SSR_STRENGTH * aoWeight * ssrDistFade;
+      col = mix(col, max(col, ssrRgb), clamp(ssrFactor, 0.0f, 0.35f));
     }
   }
 
