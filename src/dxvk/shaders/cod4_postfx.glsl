@@ -3,8 +3,8 @@
 #define COD4_SSAO_BIAS        0.038f
 #define COD4_CONTACT_STRENGTH 0.40f
 #define COD4_SSR_STRENGTH     0.28f
-#define COD4_SSR_MAX_DIST     14.0f
-#define COD4_SSR_STEPS        20
+#define COD4_SSR_MAX_DIST     9.0f
+#define COD4_SSR_STEPS        12
 #define COD4_CAS_SHARPNESS    0.45f
 #define COD4_BLOOM_THRESHOLD  0.70f
 #define COD4_BLOOM_STRENGTH   0.14f
@@ -232,7 +232,7 @@ vec4 cod4_postfx(vec4 center_sc, ivec2 coord) {
       float pxRadius = clamp((COD4_SSAO_RADIUS_M / max(zc, 0.25f)) * float(src_extent.y) * 0.55f, 3.5f, 42.0f);
 
       float occ = 0.0f;
-      const int TAPS = 24;
+      const int TAPS = 14;
       for (int i = 0; i < TAPS; ++i) {
         float fi = (float(i) + 0.5f) / float(TAPS);
         float angle = baseAngle + float(i) * 2.3999632f;
@@ -337,7 +337,6 @@ vec4 cod4_postfx(vec4 center_sc, ivec2 coord) {
     float specHint = smoothstep(0.08f, 0.45f, lumaPre);
     float reflMask = clamp(fresnel * 0.75f + floorBias * 0.35f, 0.0f, 1.0f) * mix(0.45f, 1.0f, specHint);
 
-    reflMask = 0.0f;
     if (reflMask > 0.06f) {
       vec4 ssr = cod4_trace_ssr(P, N, ign, dsize);
       float ssrDistFade = 1.0f - smoothstep(2.5f, 11.0f, zc);
@@ -348,18 +347,17 @@ vec4 cod4_postfx(vec4 center_sc, ivec2 coord) {
     }
   }
 
-  const ivec2 taps[8] = ivec2[8](
-    ivec2( 2,  2), ivec2(-2,  2), ivec2( 2, -2), ivec2(-2, -2),
-    ivec2( 5,  0), ivec2(-5,  0), ivec2( 0,  5), ivec2( 0, -5)
+  const ivec2 taps[4] = ivec2[4](
+    ivec2( 2,  2), ivec2(-2,  2), ivec2( 2, -2), ivec2(-2, -2)
   );
   vec3 bloom = vec3(0.0f);
-  for (int i = 0; i < 8; ++i) {
+  for (int i = 0; i < 4; ++i) {
     vec3 t = cod4_fetch_linear(coord + taps[i]);
     float l = dot(t, vec3(0.2126f, 0.7152f, 0.0722f));
     float soft = max(l - COD4_BLOOM_THRESHOLD, 0.0f) / max(l, 1e-4f);
     bloom += t * soft;
   }
-  col += (bloom * 0.125f) * COD4_BLOOM_STRENGTH;
+  col += (bloom * 0.25f) * COD4_BLOOM_STRENGTH;
 
   col = max(col - vec3(0.006f), vec3(0.0f)) * 1.02f;
   vec3 aces = cod4_aces_filmic(col);
