@@ -239,7 +239,8 @@ vec4 cod4_postfx(vec4 center_sc, ivec2 coord) {
         float rangeCheck = 1.0f - smoothstep(COD4_SSAO_RADIUS_M * 0.35f, COD4_SSAO_RADIUS_M * 1.65f, dist);
         occ += max(0.0f, vn - COD4_SSAO_BIAS) * rangeCheck;
       }
-      occ = clamp((occ / float(TAPS)) * 2.2f * COD4_SSAO_STRENGTH, 0.0f, 0.80f);
+      float ssaoDistFade = 1.0f - smoothstep(6.0f, 18.0f, zc);
+      occ = clamp((occ / float(TAPS)) * 1.85f * COD4_SSAO_STRENGTH * ssaoDistFade, 0.0f, 0.48f);
 
       vec2 lightDir = normalize(vec2(-0.45f, -0.89f));
       float contact = 0.0f;
@@ -295,7 +296,8 @@ vec4 cod4_postfx(vec4 center_sc, ivec2 coord) {
   vec3 mn = min(gc, min(min(gn, gs), min(gw, ge)));
   vec3 mx = max(gc, max(max(gn, gs), max(gw, ge)));
   vec3 amp = sqrt(clamp(min(mn, 1.0f - mx) / max(mx, vec3(1e-4f)), 0.0f, 1.0f));
-  float peak = -1.0f / mix(8.0f, 5.0f, COD4_CAS_SHARPNESS);
+  float casDistFade = hasDepth ? (1.0f - smoothstep(8.0f, 24.0f, zc)) : 0.0f;
+  float peak = -1.0f / mix(8.0f, 5.0f, COD4_CAS_SHARPNESS * casDistFade);
   vec3 weight = amp * peak;
   vec3 cas_g = clamp((gc + weight * (gn + gs + gw + ge)) / (1.0f + 4.0f * weight), 0.0f, 1.0f);
   vec3 col = cas_g * cas_g;
@@ -304,7 +306,7 @@ vec4 cod4_postfx(vec4 center_sc, ivec2 coord) {
   float aoWeight = mix(max(ao, 0.28f), 1.0f, smoothstep(0.50f, 1.10f, lumaPre));
   col *= mix(vec3(aoWeight), vec3(aoWeight * aoWeight), 0.22f);
 
-  if (validGeo && zc > 0.35f && zc < 45.0f) {
+  if (validGeo && zc > 0.35f && zc < 11.0f) {
     vec3 V = normalize(-P);
     float ndv = clamp(dot(N, V), 0.0f, 1.0f);
     float fresnel = pow(1.0f - ndv, 3.0f);
@@ -314,7 +316,8 @@ vec4 cod4_postfx(vec4 center_sc, ivec2 coord) {
 
     if (reflMask > 0.06f) {
       vec4 ssr = cod4_trace_ssr(P, N, ign, dsize);
-      float ssrFactor = ssr.a * reflMask * COD4_SSR_STRENGTH * aoWeight;
+      float ssrDistFade = 1.0f - smoothstep(2.5f, 11.0f, zc);
+      float ssrFactor = ssr.a * reflMask * COD4_SSR_STRENGTH * aoWeight * ssrDistFade;
       col = mix(col, max(col, ssr.rgb), clamp(ssrFactor, 0.0f, 0.42f));
     }
   }
