@@ -22,3 +22,9 @@ cod4_ovr_hits.txt
 ovr_hits.log
 *.bak
 subprojects/.wraplock
+
+*.iwd
+*.dll
+*.dll.*
+*.log
+ReShade.ini
