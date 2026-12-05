@@ -1,20 +1,37 @@
-# Call of Duty 4 — Custom DXVK Remaster (Drag & Drop)
+# Call of Duty 4: Modern Warfare — Linux Remaster (DXVK + 4x HD Textures + ReShade)
 
-Custom `d3d9.dll` (DXVK) for *Call of Duty 4: Modern Warfare* with Vulkan PostFX (CAS, SSAO, SSR, bloom, ACES tonemapping, vibrance) and 4x sRGB `.dds` texture override support.
+Visual overhaul and Linux optimization setup for **Call of Duty 4: Modern Warfare (2007)** running via **Bottles / Wine** with **DXVK**, custom **4x AI-upscaled textures (2048px cap)**, and a tuned **ReShade** preset.
 
-## Quick Install (Windows — Drag & Drop)
+## Showcase
 
-1. Download `cod4-dxvk-remaster-win32.zip` from the [Releases](https://github.com/AnteVarnica/cod4-dxvk/releases) page.
-2. Extract all files directly into your *Call of Duty 4* folder (next to `iw3sp.exe` and `iw3mp.exe`).
-3. *(Optional)* Place `<hash>.dds` 4x textures inside `cod4_override/`.
-4. Launch the game — press **F9** to toggle PostFX on/off, **F10** for depth view.
+| Crew Expendable | The Bog |
+| :---: | :---: |
+| ![Crew Expendable](screenshots/crew_expendable.png) | ![The Bog](screenshots/the_bog.png) |
 
-## Env Vars
+| Blackout | Shock and Awe |
+| :---: | :---: |
+| ![Blackout](screenshots/blackout.png) | ![Shock and Awe](screenshots/shock_and_awe.png) |
 
-- `COD4_TEX_OVERRIDE=0` — disable texture overrides.
-- `COD4_TEX_DUMP=1` (or create an empty `cod4_dump.enable` file next to the `.exe`) — dump textures to `cod4_dump/`.
+## What's Included
 
-## Build from Source (32-bit MinGW)
+* **4x AI-Upscaled Diffuse Textures (`v1.0-hd-pack`):** Packaged in `iw_14.iwd`–`iw_17.iwd` under [GitHub Releases](https://github.com/AnteVarnica/cod4-dxvk/releases/tag/v1.0-hd-pack). Capped at 2048px to prevent engine crashes, with alpha-channel decals and grime filtered out to eliminate black-line artifacts.
+* **DXVK Configuration (`reshade-config/dxvk.conf`):** Forces 16x Anisotropic Filtering and DirectX 9 to Vulkan translation.
+* **ReShade Preset (`reshade-config/ReShadePreset.ini`):** Tuned with **CAS** (sharpening), **SMAA**, **MXAO** (contact shadows without temporal ghosting), and contrast/tonemapping adjustments.
 
-1. `meson setup build.w32 --cross-file build-win32.txt --buildtype release --prefix "$PWD/dist"`
-2. `ninja -C build.w32 install`
+## Installation (Linux / Bottles)
+
+1. **HD Texture Pack:**
+   * Download `iw_14.iwd`–`iw_17.iwd` from [Releases (`v1.0-hd-pack`)](https://github.com/AnteVarnica/cod4-dxvk/releases/tag/v1.0-hd-pack).
+   * Place them into `<CoD4_Directory>/main/`.
+   * In-game, set **Texture Resolution** to **Extra** so the engine loads full 2048px mipmaps.
+
+2. **Bottles / Wine Setup:**
+   * Enable **DXVK** in your Bottle.
+   * Install the `d3dcompiler_47` dependency.
+   * Under **DLL Overrides**, add `d3d9` set to **Native, then Builtin**.
+
+3. **ReShade & Configs:**
+   * Run the ReShade installer (32-bit / DirectX 9) targeting `iw3sp.exe` and install standard effects + **iMMERSE** (or **qUINT**).
+   * Remove `reshade-shaders/Shaders/iMMERSE/MartysMods_FILMGRAIN.fx` if it triggers a DX9 preprocessor error.
+   * Copy `reshade-config/dxvk.conf` and `reshade-config/ReShadePreset.ini` into your main CoD4 directory.
+   * Launch the game, press **Home**, select `ReShadePreset.ini`, and enable **Performance Mode**.
